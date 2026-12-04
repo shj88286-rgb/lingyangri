@@ -21,7 +21,7 @@ class MergeBoard {
   add(level, x, y, vx = 0, vy = 0) {
     const r = this.radii[level];
     const ball = { level, r, x: Math.max(r, Math.min(this.width - r, x)), y,
-      vx, vy, angle: 0, age: 0, landed: false, supported: false, pop: 0 };
+      vx, vy, angle: 0, landed: false, pop: 0 };
     this.balls.push(ball);
     return ball;
   }
@@ -37,7 +37,6 @@ class MergeBoard {
       if (b.vy > 0) b.vy = b.vy > 65 ? b.vy * -0.15 : 0;
       b.vx *= 0.94;
       b.landed = true;
-      b.supported = true;
     }
   }
 
@@ -86,8 +85,8 @@ class MergeBoard {
       b.vx += (dx * impulse - dy * friction) * partB;
       b.vy += (dy * impulse + dx * friction) * partB;
     }
-    if (dy > 0.32) a.supported = a.landed = true;
-    if (dy < -0.32) b.supported = b.landed = true;
+    if (dy > 0.32 && b.landed) a.landed = true;
+    if (dy < -0.32 && a.landed) b.landed = true;
     return false;
   }
 
@@ -113,8 +112,21 @@ class MergeBoard {
       }
       for (const b of this.balls) this.bounds(b);
     }
-    const over = this.balls.some(b => b.supported && b.age > .65 && b.y - b.r < this.line && Math.abs(b.vy) < 45);
-    this.danger = over ? this.danger + dt : 0;
+    this.updateOverflow(dt);
+  }
+
+  updateOverflow(dt) {
+    // Falling pieces are harmless until they join the pile. A merge inherits
+    // its parents' landing state, so shaking the pile cannot restart the timer.
+    let pileTop = this.floor;
+    for (const ball of this.balls) {
+      if (ball.landed) pileTop = Math.min(pileTop, ball.y - ball.r);
+    }
+    if (pileTop < this.line || (this.danger > 0 && pileTop < this.line + 3)) {
+      this.danger += dt;
+    } else {
+      this.danger = 0;
+    }
     if (this.danger >= 2) {
       this.lost = true;
       this.events.lose?.();
@@ -125,11 +137,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MergeBoard
 
 (() => {
   'use strict';
+  if (typeof document === 'undefined') return;
   const $ = id => document.getElementById(id);
   const art = window.GAME_ART, { levels } = art;
   const scorePrefix = window.ARCADE_GAME?.prefix ?? 'zc-arcade-';
   const board = $('board'), ctx = board.getContext('2d');
-  const modal = $('modal'), screen = $('screen');
+  const modal = $('modal'), rankDialog = $('rank-dialog'), screen = $('screen');
+  const paused = () => modal.open || rankDialog.open;
   const launchY = 30, fixedStep = 1 / 120;
   const radii = [18, 22, 26, 30, 35, 40, 46, 52, 59, 66, 75, 85];
   const getStored = (key, fallback) => {
@@ -184,6 +198,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MergeBoard
     $('best').textContent = String(high).padStart(3, '0');
   }
   function onMerge(b, amount, firstWin) {
+    window.ArcadeRanking.observe(sim.score);
     if (sim.score > high) { high = sim.score; save('best', high); }
     updateScores();
     $('score').classList.remove('score-pop');
@@ -234,6 +249,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MergeBoard
     $('next-token').style.borderColor = levels[next].color;
   }
   function reset() {
+    window.ArcadeRanking.flush(true);
     sim.reset(); particles = []; points = []; bag = [];
     current = 0; next = 0; drops = 0; cooldown = 0; setAim(W / 2);
     activePointer = null; keyDirection = 0; wonPending = false; lostPending = false;
@@ -241,7 +257,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MergeBoard
     updateScores(); updateNext();
   }
   function drop() {
-    if (modal.open || sim.lost || cooldown > 0) return;
+    if (paused() || sim.lost || cooldown > 0) return;
     activateAudio(); note(175, .07, 0, 'triangle', .034);
     sim.add(current, aim, launchY, 0, 15);
     current = next; drops++; next = drawLevel(); setAim(aim);
@@ -345,7 +361,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MergeBoard
   }
   function frame(time) {
     const elapsed=last ? Math.min(.06,(time-last)/1000) : 0;last=time;
-    if(!modal.open && !document.hidden && !sim.lost){
+    if(!paused() && !document.hidden && !sim.lost){
       accumulator+=elapsed;
       while(accumulator>=fixedStep && !sim.lost && !wonPending){
         if(keyDirection)setAim(aim+keyDirection*220*fixedStep);
@@ -377,6 +393,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MergeBoard
     if(!modal.open) modal.showModal();
   }
   function resultModal(win) {
+    window.ArcadeRanking.flush(true);
     note(win?660:175,.17,0,'triangle');
     show(win?'win':'loss',win?'终极合成':'本局结束',win?(window.ARCADE_GAME?.winTitle ?? '油菜花开啦！'):'装满啦！',
       '本局 '+sim.score+' 分 · 最高 '+high+' 分',win?art.hero:null,
@@ -396,7 +413,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MergeBoard
     if(modal.open || sim.lost || !e.isPrimary || e.button!==0)return;
     activateAudio();activePointer=e.pointerId;board.setPointerCapture(e.pointerId);pointerAim(e);
   });
-  board.addEventListener('pointermove',e=>{if(!modal.open && (e.pointerId===activePointer||e.pointerType==='mouse'))pointerAim(e)});
+  board.addEventListener('pointermove',e=>{if(!paused() && (e.pointerId===activePointer||e.pointerType==='mouse'))pointerAim(e)});
   board.addEventListener('pointerup',e=>{if(e.pointerId===activePointer){activePointer=null;pointerAim(e);drop()}});
   board.addEventListener('pointercancel',()=>{activePointer=null});
   $('drop').onclick=drop;
@@ -407,7 +424,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MergeBoard
     b.addEventListener('click',e=>{if(!e.detail)setAim(aim+dir*16)});
   }
   document.addEventListener('keydown',e=>{
-    if(modal.open)return;
+    if(paused())return;
     if(e.ctrlKey||e.metaKey||e.altKey)return;
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
       e.preventDefault();const dir=e.key==='ArrowLeft'?-1:1;if(!e.repeat)setAim(aim+dir*6);keyDirection=dir;

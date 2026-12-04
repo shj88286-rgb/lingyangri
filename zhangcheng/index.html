@@ -151,6 +151,17 @@ html[data-view="home"] .topbar,html[data-view="home"] .layout,html[data-view="ga
   .cartridge+.cartridge {margin-top:0}.cart-picture {width:44px}.cart-copy strong {font-size:21px}.play-arrow {width:22px;height:22px}
 }
 
+
+#rank-dialog {width:min(390px,calc(100% - 30px));max-height:76vh;padding:21px 18px;text-align:left}
+#rank-title {font-size:20px;margin:0 42px 12px 0}
+#rank-mine {font-weight:700;margin:8px 0;color:#57406e}
+#rank-status:empty,#rank-mine:empty {display:none}
+#rank-list {padding:0;margin:10px 0 0;list-style:none}
+#rank-list li {display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:8px;padding:8px 0;border-bottom:1px solid #ded2e2}
+#rank-list li span:nth-child(2) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rank-list li span:last-child {font-variant-numeric:tabular-nums}
+@media (max-width:390px) {.topbar .tool {padding:0 4px}.topbar nav {gap:0}}
+@media (orientation:landscape) and (max-height:580px) {#rank-btn {position:fixed;right:max(6px,env(safe-area-inset-right));top:2px;z-index:2}}
 </style>
 </head>
 <body>
@@ -192,6 +203,7 @@ html[data-view="home"] .topbar,html[data-view="home"] .layout,html[data-view="ga
     <nav aria-label="游戏设置">
       <button class="tool" id="sound-btn" type="button" aria-pressed="true"><svg><use id="sound-use" href="#sound"/></svg><span id="sound-label">音效开</span></button>
       <button class="tool" id="restart-btn" type="button"><svg><use href="#restart"/></svg><span>重开</span></button>
+      <button class="tool" id="rank-btn" type="button" aria-label="排行榜"><svg aria-hidden="true"><use href="#trophy"/></svg><span>排行</span></button>
     </nav>
   </header>
   <main class="layout">
@@ -219,6 +231,11 @@ html[data-view="home"] .topbar,html[data-view="home"] .layout,html[data-view="ga
       <div class="speakers" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></div>
     </section>
   </main>
+  <dialog id="rank-dialog" aria-labelledby="rank-title">
+    <button id="rank-close" class="tool modal-close" type="button" aria-label="关闭排行榜"><svg><use href="#close"/></svg></button>
+    <h2 id="rank-title">总积分榜</h2>
+    <p id="rank-mine"></p><p id="rank-status" role="status"></p><ol id="rank-list"></ol>
+  </dialog>
   <dialog id="modal" aria-labelledby="modal-title">
     <button id="modal-close" class="tool modal-close" type="button" aria-label="关闭"><svg><use href="#close"/></svg></button>
     <div class="modal-image" id="modal-image" hidden><img id="modal-photo" alt=""></div>
@@ -230,8 +247,8 @@ html[data-view="home"] .topbar,html[data-view="home"] .layout,html[data-view="ga
   <script>
 (() => {
   const games = {
-    zhangcheng: {name:'大张呈', prefix:'zc-arcade-', winTitle:'油菜花开啦！'},
-    daleizi: {name:'大雷子', prefix:'daleizi-arcade-', winTitle:'合成大雷子啦！'}
+    zhangcheng: {name:'大张呈', board:null, prefix:'zc-arcade-', winTitle:'油菜花开啦！'},
+    daleizi: {name:'大雷子', board:null, prefix:'daleizi-arcade-', winTitle:'合成大雷子啦！'}
   };
   const current = new URL(location.href);
   const id = current.searchParams.get('game');
@@ -288,6 +305,7 @@ html[data-view="home"] .topbar,html[data-view="home"] .layout,html[data-view="ga
   (async()=>{
     try {
       await load('../'+id+'/portraits.js');
+      await load('../zhangcheng/rank.js');
       await load('../zhangcheng/play.js');
       controls.forEach(b=>b.disabled=false);
       document.getElementById('guide').textContent='点一下，投出第一张';
